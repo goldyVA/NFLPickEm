@@ -469,7 +469,9 @@
     const gridStartWeek = allPickWeeks.length > 0 ? Math.min(...allPickWeeks) : defaultStartWeek;
 
     const weeks = [];
-    for (let w=gridStartWeek; w<=curWeek; w++) weeks.push(w);
+    // Once the pool is decided, no further weeks are played — stop the grid there
+    const lastGridWeek = (poolChampions.length && poolDecidedWeek) ? Math.min(curWeek, poolDecidedWeek) : curWeek;
+    for (let w=gridStartWeek; w<=lastGridWeek; w++) weeks.push(w);
 
     const t = document.createElement('table'); t.className='mgrid';
     const thead = t.createTHead(); const hr = thead.insertRow();
@@ -478,7 +480,7 @@
       const th=document.createElement('th'); th.className=`day-hd${w===curWeek?' today':''}`;
       th.textContent=`W${w}`; hr.appendChild(th);
     }
-    const tot=document.createElement('th'); tot.className='totals-hd'; tot.textContent='W–L'; hr.appendChild(tot);
+    const tot=document.createElement('th'); tot.className='totals-hd'; tot.textContent='Wins'; hr.appendChild(tot);
 
     const tbody=t.createTBody();
     for (const m of members) {
@@ -522,8 +524,8 @@
         td.innerHTML=cell;
       }
       const totTd=row.insertCell(); totTd.className='totals-td';
-      totTd.innerHTML = wins>0||losses>0
-        ? `<span style="color:var(--green)">${wins}</span><span style="color:var(--ink-faint)">–</span><span style="color:var(--red)">${losses}</span>`
+      totTd.innerHTML = wins>0
+        ? `<span style="color:var(--green);font-weight:600">${wins}</span>`
         : `<span style="color:var(--ink-faint)">—</span>`;
     }
     const grid=document.getElementById('monthlyGrid'); grid.innerHTML=''; grid.appendChild(t);
