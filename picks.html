@@ -1181,6 +1181,9 @@ function initNav({ activePage, isAdmin = false, userName = '' }) {
   ];
 
   let survivorState    = null;
+  let survivorChampions = [];      // uids once the pool is decided
+  let survivorDecidedWeek = null;
+  let survivorChampNames  = [];
   let weekGamesCache   = {};   // 'week-N' → { lastStartTime, games }
 
   // ── Winner resolution ────────────────────────────────────────────────
@@ -1797,6 +1800,24 @@ function initNav({ activePage, isAdmin = false, userName = '' }) {
     // Fill in any missing fields (e.g. legacy record from before this format)
     survivorState = { alive: true, eliminatedWeek: null, eliminatedReason: null, usedTeams: {}, ...survivorState };
 
+    // Has the pool been decided? (last survivor standing, or Week 18 finished)
+    try {
+      const metaSnap = await get(ref(db, `survivor/${season}/meta`));
+      const meta = metaSnap.exists() ? metaSnap.val() : {};
+      survivorChampions   = Object.values(meta.champions || {});
+      survivorDecidedWeek = meta.decidedWeek || null;
+      survivorChampNames  = [];
+      for (const uid of survivorChampions) {
+        if (uid === currentUser.uid) continue;
+        try {
+          const n = await get(ref(db, `adminConfig/members/${uid}/displayName`));
+          if (n.exists()) survivorChampNames.push(n.val());
+        } catch (e) { /* name is nice-to-have */ }
+      }
+    } catch (e) {
+      survivorChampions = []; survivorDecidedWeek = null; survivorChampNames = [];
+    }
+
     weekGamesCache[`week-${week}`] = {
       lastStartTime: games.length ? new Date(games[games.length-1].startTime) : new Date(0),
       games,
@@ -1824,9 +1845,19 @@ function initNav({ activePage, isAdmin = false, userName = '' }) {
     const lastGame = [...games].sort((a,b) => new Date(b.startTime)-new Date(a.startTime))[0];
     const allGamesStarted = lastGame ? new Date() >= new Date(lastGame.startTime) : false;
 
+    // Once the pool is decided, weeks after that are over for everyone.
+    const poolOver      = survivorChampions.length > 0;
+    const iWon          = survivorChampions.includes(currentUser.uid);
+    const afterDecision = poolOver && (!survivorDecidedWeek || week > survivorDecidedWeek);
+
+    const subEl = document.getElementById('survivorSub');
+    if (subEl) subEl.textContent = !poolOver ? 'Pick one team this week to stay alive.'
+      : iWon ? '🏆 You won Survivor — nothing more to do here.'
+      : 'The survivor pool is over — a champion has been decided.';
+
     // Pick locks the moment that team's game kicks off; otherwise changeable
-    // up until the last game of the week starts.
-    const canPick = state.alive && (weekPick ? !pickGameStarted : !allGamesStarted);
+    // up until the last game of the week starts. No picking once the pool is over.
+    const canPick = !afterDecision && state.alive && (weekPick ? !pickGameStarted : !allGamesStarted);
 
     let cardClass = 's-alive', icon = '✅', title = 'Alive';
     let sub = `Week ${week}`;
@@ -1838,8 +1869,20 @@ function initNav({ activePage, isAdmin = false, userName = '' }) {
         : `Lost in week ${state.eliminatedWeek}`;
     }
 
+    if (iWon) {
+      cardClass = 's-alive'; icon = '🏆';
+      title = survivorChampions.length > 1 ? 'Survivor Co-Champion!' : 'Survivor Champion!';
+      sub = survivorChampions.length > 1 ? 'Still alive after Week 18'
+        : (survivorDecidedWeek ? `Last one standing after Week ${survivorDecidedWeek} — you won!` : 'Last one standing — you won!');
+    }
+
     let pickHTML = '';
-    if (weekPick) {
+    if (afterDecision) {
+      const winners = survivorChampNames.length ? survivorChampNames.join(' & ') : 'a member';
+      pickHTML = iWon
+        ? `<div class="s-pick-row"><span style="font-size:13px;color:var(--ink-light)">The survivor pool is over — you don't need to make any more survivor picks. 🎉</span></div>`
+        : `<div class="s-pick-row"><span style="font-size:13px;color:var(--ink-faint)">🏆 ${winners} won Survivor${survivorDecidedWeek ? ` (last one standing after Week ${survivorDecidedWeek})` : ''}.</span></div>`;
+    } else if (weekPick) {
       const wrapClass   = pickResult?.result === 'win' ? 'pick-win' : pickResult?.result === 'loss' ? 'pick-loss' : 'pick-pending';
       const resultClass = pickResult?.result === 'win' ? 's-result-win' : pickResult?.result === 'loss' ? 's-result-loss' : 's-result-pending';
       const resultLabel = pickResult?.result === 'win' ? '✅ Win' : pickResult?.result === 'loss' ? '❌ Loss/Tie' : '⏳ Pending';
