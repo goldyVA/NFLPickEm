@@ -157,6 +157,7 @@
           <li>No pick by Monday Night kickoff, or your team loses or ties, and you're eliminated.</li>
           <li>Teams on a bye that week aren't pickable. Teams you've already used are greyed out below.</li>
           <li>If everyone still alive would be eliminated in the same week, nobody's out — the pool carries on so a single winner can still emerge. (Your pick still counts as used either way.)</li>
+          <li>The pool ends the moment only one person is left alive — they're the champion right away and don't need to make any more picks.</li>
           <li>If more than one person is still alive after Week 18, it's a tie — co-champions.</li>
         </ul>
       </div>
@@ -203,6 +204,7 @@
   // ── State ─────────────────────────────────────────────────────────────
   let currentUser = null, isAdmin = false;
   let allMembers = [], allStates = {}, survivorStartWeek = 1;
+  let poolChampions = [], poolDecidedWeek = null;   // set once the pool is decided
   let seasonStartDate = null;
   let weekGamesCache = {}; // 'week-N' → { lastStartTime, games, allFinal }
 
@@ -343,8 +345,13 @@
       return m ? (m.displayName||m.email) : 'Unknown';
     });
     const label = names.length > 1 ? `🏆 Co-Champions: ${names.join(' & ')}` : `🏆 Champion: ${names[0]}`;
+    const note = names.length > 1
+      ? `Still alive after Week 18 — the pool ends in a tie.`
+      : (poolDecidedWeek ? `Last one standing after Week ${poolDecidedWeek} — the survivor pool is decided, no more picks needed.`
+                         : `Last one standing — the survivor pool is decided, no more picks needed.`);
     el.innerHTML = `<div class="section" style="border-left:4px solid var(--accent);text-align:center">
       <div style="font-family:'DM Serif Display',serif;font-size:20px;color:var(--navy)">${label}</div>
+      <div style="font-size:13px;color:var(--ink-faint);margin-top:4px">${note}</div>
     </div>`;
   }
 
@@ -366,8 +373,24 @@
       subtitle = myState.eliminatedWeek ? `Eliminated week ${myState.eliminatedWeek} (${why})` : 'Better luck next season';
     }
 
+    // Once the pool is decided, weeks after that are over for everyone
+    const poolOver      = poolChampions.length > 0;
+    const iWon          = poolChampions.includes(currentUser.uid);
+    const afterDecision = poolOver && (!poolDecidedWeek || week > poolDecidedWeek);
+
+    if (iWon) {
+      cardClass='alive'; icon='🏆';
+      title = poolChampions.length > 1 ? 'Survivor Co-Champion!' : 'Survivor Champion!';
+      subtitle = poolChampions.length > 1 ? 'Still alive after Week 18'
+        : (poolDecidedWeek ? `Last one standing after Week ${poolDecidedWeek} — you won!` : `Last one standing — you won!`);
+    }
+
     let pickHTML = '';
-    if (weekPick) {
+    if (afterDecision) {
+      pickHTML = iWon
+        ? `<div class="picks-link">The survivor pool is over — you don't need to make any more survivor picks. 🎉</div>`
+        : `<div class="picks-link">The survivor pool is over — a champion has been decided.</div>`;
+    } else if (weekPick) {
       const bc = result==='win' ? 'win' : result==='loss' ? 'loss' : 'pending';
       const bl = result==='win' ? '✅ Win' : result==='loss' ? '❌ Loss/Tie' : '⏳ Pending';
       pickHTML = `
@@ -377,7 +400,7 @@
           <span class="result-badge ${bc}">${bl}</span>
         </div>`;
     } else {
-      pickHTML = `<div class="picks-link">Make your pick on the <a href="picks.html">My Picks</a> page.</div>`;
+      pickHTML = poolOver ? '' : `<div class="picks-link">Make your pick on the <a href="picks.html">My Picks</a> page.</div>`;
     }
 
     const massNote = massElimWeeks?.[wk]
@@ -407,7 +430,7 @@
     rows.sort((a,b) => { if(a.alive!==b.alive) return a.alive?-1:1; return b.picks-a.picks; });
     document.getElementById('leaderList').innerHTML = rows.map((r,i) => {
       const sc = r.alive ? 'lstatus-alive' : 'lstatus-dead';
-      const st = r.alive ? '✅ Alive' : '💀 Out';
+      const st = poolChampions.includes(r.uid) ? '🏆 Champion' : (r.alive ? '✅ Alive' : '💀 Out');
       return `<div class="leader-row${r.uid===currentUser.uid?' is-you':''}">
         <span class="leader-rank">${i+1}</span>
         <span class="leader-name">${r.displayName||r.email}${r.uid===currentUser.uid?'<span class="leader-you">(you)</span>':''}</span>
@@ -477,6 +500,8 @@
         let cell='';
         if (isFuture) {
           cell=`<span class="gc-future">·</span>`;
+        } else if (!pick && poolChampions.includes(m.uid) && poolDecidedWeek && w > poolDecidedWeek) {
+          cell = `<span class="gc-blank">—</span>`;   // pool already won — no pick needed
         } else if (!pick) {
           cell = (unlocked && hasPicks) ? `<span class="gc gc-loss" title="No pick">✗</span>` : `<span class="gc-blank">—</span>`;
           if (unlocked && hasPicks) losses++;
@@ -530,7 +555,8 @@
         if (c.key === 'meta') {
           const meta = c.val() || {};
           massElimWeeks = meta.massEliminationWeeks || {};
-          champions = meta.champions || [];
+          champions = Object.values(meta.champions || {});
+          poolDecidedWeek = meta.decidedWeek || null;
           return;
         }
         const v=c.val(); if(v&&typeof v==='object') allStates[c.key]=v;
@@ -551,6 +577,7 @@
       // Show
       document.getElementById('loadingState').style.display='none';
       document.getElementById('mainContent').style.display='';
+      poolChampions = champions;
       renderChampionsBanner(champions);
       renderMyStatus(myState, weekGames[`week-${week}`]?.games || [], week, massElimWeeks);
       renderLeaderboard();
